@@ -2,6 +2,7 @@ import hashlib
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -277,7 +278,10 @@ def test_sprite_regenerates_truncated_cache_and_reuses_valid_output(test_env, mo
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(thumbs, "ffmpeg_exists", lambda: True)
-    monkeypatch.setattr(thumbs.subprocess, "run", render)
+    # The background encoder probe also calls subprocess.run on Linux.
+    monkeypatch.setattr(thumbs, "subprocess", SimpleNamespace(
+        run=render, TimeoutExpired=subprocess.TimeoutExpired,
+    ))
     info = thumbs.ensure_thumbnail(991, str(source), 32400, 1)
     assert info["interval"] == 81 and info["count"] == 400
     assert "fps=1/81:start_time=0:round=up" in calls[0][calls[0].index("-vf") + 1]
@@ -307,7 +311,10 @@ def test_sprite_keyframe_input_and_timeout(test_env, monkeypatch, duration, budg
         raise subprocess.TimeoutExpired(cmd, budget)
 
     monkeypatch.setattr(thumbs, "ffmpeg_exists", lambda: True)
-    monkeypatch.setattr(thumbs.subprocess, "run", timeout_render)
+    # The background encoder probe also calls subprocess.run on Linux.
+    monkeypatch.setattr(thumbs, "subprocess", SimpleNamespace(
+        run=timeout_render, TimeoutExpired=subprocess.TimeoutExpired,
+    ))
     assert thumbs.ensure_thumbnail(992, str(source), duration, 1) is None
     assert len(calls) == 1
     assert not tmp.exists()
