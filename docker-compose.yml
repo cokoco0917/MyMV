@@ -1,0 +1,44 @@
+services:
+  mymv:
+    image: mymv:2.4.1
+    build:
+      context: .
+      args:
+        # 国内网络可改成 https://mirrors.aliyun.com/pypi/simple 等镜像
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        # 无核显 / ARM 机型可设为 0，跳过容器内的 Intel 驱动安装
+        INSTALL_QSV_DRIVER: ${INSTALL_QSV_DRIVER:-1}
+    container_name: mymv
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    # 宿主端口可用 PORT 覆盖（如 PORT=8200 docker compose up -d），容器内固定 8100
+    ports:
+      - "${PORT:-8100}:8100"
+    environment:
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      - TZ=${TZ:-Asia/Shanghai}
+      - PORT=8100
+      # 可选：指定硬编渲染节点，默认自动取 /dev/dri/renderD128
+      - VAAPI_DEVICE=${VAAPI_DEVICE:-}
+      - QSV_DEVICE=${QSV_DEVICE:-}
+      # 系列封面目录：按系列名放 jpg/png/webp；默认在媒体库内，只读扫描
+      - SERIES_COVER_DIR=${SERIES_COVER_DIR:-/media/series_covers}
+      # 同源 WebUI 不需要 CORS；只有独立域名开发时才配置白名单
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      # HLS 转码缓存上限；0 表示不限制，活跃会话不会被删
+      - TRANSCODE_CACHE_MAX_GB=${TRANSCODE_CACHE_MAX_GB:-10}
+    volumes:
+      # 严格只读挂载本地媒体目录，绝不修改源目录内任何文件
+      - ${MEDIA_PATH:-/path/to/videos}:/media:ro
+      # 持久化配置、数据库(media.db)、自动截帧封面与转码缓存
+      - ./config:/config:rw
+    # 预留 Intel QSV 核显硬件加速设备挂载（如 x86 NAS）
+    devices:
+      - /dev/dri:/dev/dri
+    # 容器以 PUID 运行，必须补上 video/render 组，否则打不开 /dev/dri/renderD128。
+    # 若宿主机组 ID 不同，用 `stat -c %g /dev/dri/renderD128` 查到实际值后替换。
+    group_add:
+      - "${VIDEO_GID:-44}"    # video
+      - "${RENDER_GID:-105}"  # render（部分发行版为 109/989）
